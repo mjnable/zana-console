@@ -21,7 +21,7 @@ use Zana\Core\Inspection\SecurityRules;
 use Zana\Core\Inspection\Severity;
 
 /**
- * php bin/console release:build [--folder=website] [--ref=HEAD] [--no-public] [-v]
+ * php bin/console release:build [--folder=website] [--ref=HEAD] [--no-public] [--bundle] [-v]
  *
  * Writes build/<folder>.zip and build/public_html.zip from a commit, with the
  * production dependencies installed, for shared hosting without Composer
@@ -39,6 +39,7 @@ final class ReleaseBuildCommand extends Command
             ->addOption('folder', null, InputOption::VALUE_REQUIRED, 'The folder that holds the project on the server, beside public_html', 'website')
             ->addOption('ref', null, InputOption::VALUE_REQUIRED, 'The commit, branch or tag to build', 'HEAD')
             ->addOption('no-public', null, InputOption::VALUE_NONE, 'Leave public/ out of the code archive, when public_html.zip is the only copy that is served')
+            ->addOption('bundle', null, InputOption::VALUE_NONE, 'Also write build/release.zip, both archives in one, for vendor/mj-zana/console/bin/release-install.php')
             ->addOption('output', null, InputOption::VALUE_REQUIRED, 'Where to write the archives', 'build')
             ->addOption('composer', null, InputOption::VALUE_REQUIRED, 'The Composer command, or the path of composer.phar (default: found on the PATH)')
             ->addOption('timeout', null, InputOption::VALUE_REQUIRED, 'Seconds before git or Composer is stopped', '600');
@@ -63,14 +64,14 @@ final class ReleaseBuildCommand extends Command
 
         try {
             $archives = (new ReleaseBuilder($application->path(), $composer, new Process($timeout, $echo)))
-                ->build($target, $folder, (string) $input->getOption('ref'), !$input->getOption('no-public'));
+                ->build($target, $folder, (string) $input->getOption('ref'), !$input->getOption('no-public'), (bool) $input->getOption('bundle'));
         } catch (ReleaseException $e) {
             $io->error($e->getMessage());
 
             return self::FAILURE;
         }
 
-        $io->success(['Built:', $archives['code'], $archives['public']]);
+        $io->success(['Built:', $archives['code'], $archives['public'], ...(isset($archives['bundle']) ? [$archives['bundle']] : [])]);
         $io->listing([
             "Unpack {$folder}.zip beside public_html, so that the project is in ~/{$folder}.",
             'Unpack public_html.zip into public_html.',

@@ -120,6 +120,60 @@ final class ReleaseBuildTest extends TestCase
         $zip->close();
     }
 
+    /**
+     * --bundle (FE-89): both trees in one archive, with the commit, as bin/release-install.php takes it. A first
+     * install by hand (the bundle unpacked beside the document root, with a .env), then the installer installs the
+     * same bundle over it.
+     */
+    #[RequiresPhpExtension('zip')]
+    public function testTheBundleIsWhatTheInstallerTakes(): void
+    {
+        $console = "<?php\nexit(in_array(\$argv[1] ?? '', ['list', 'cache:warm', 'check'], true) ? 0 : 1);\n";
+        $this->commitProject(['bin/console' => $console]);
+        file_put_contents("{$this->project}/.env", 'APP_SECURITY__SECRET=never-shipped');
+        exec('git -C ' . escapeshellarg($this->project) . ' rev-parse HEAD', $head);
+
+        $composer = ComposerLocator::fromEnvironment()->locate();
+        $archives = (new ReleaseBuilder($this->project, $composer, new Process(300)))->build("{$this->project}/build", 'api', includePublic: false, bundle: true);
+
+        $bundle = $archives['bundle'] ?? self::fail('no bundle was written');
+        $entries = self::entries($bundle);
+        $this->assertContains('api/src/Page.php', $entries);
+        $this->assertContains('api/vendor/autoload.php', $entries);
+        $this->assertContains('public_html/index.php', $entries);
+        $this->assertContains('public_html/assets/site.css', $entries);
+        $this->assertContains('release.json', $entries);
+        $this->assertNotContains('api/public/index.php', $entries, '--no-public: the document root is the only copy');
+        $this->assertNotContains('api/.env', $entries);
+        $this->assertNotContains('api/tests/PageTest.php', $entries);
+        $this->assertSame([], array_values(array_filter($entries, static fn (string $e): bool => !str_starts_with($e, 'api/') && !str_starts_with($e, 'public_html/') && $e !== 'release.json')));
+        $zip = new \ZipArchive();
+        $zip->open($bundle);
+        $release = json_decode((string) $zip->getFromName('release.json'), true);
+        $this->assertStringContainsString("const PROJECT_FOLDER = 'api';", (string) $zip->getFromName('public_html/index.php'));
+        $zip->close();
+        $this->assertIsArray($release);
+        $this->assertSame($head[0] ?? null, $release['commit']);
+        $this->assertSame('api', $release['folder']);
+
+        $home = "{$this->project}/home";
+        mkdir("{$home}/public_html", 0777, true);
+        $zip->open($bundle);
+        $zip->extractTo($home);
+        $zip->close();
+        unlink("{$home}/release.json");
+        file_put_contents("{$home}/api/.env", 'APP_ENV=production');
+        mkdir("{$home}/api/var/cache", 0777, true);
+        file_put_contents("{$home}/api/var/app.sqlite", 'data');
+
+        exec(implode(' ', array_map(escapeshellarg(...), [PHP_BINARY, __DIR__ . '/../bin/release-install.php', 'install', "--code={$home}/api", "--public={$home}/public_html", "--archive={$bundle}"])) . ' 2>&1', $output, $status);
+
+        $this->assertSame(0, $status, implode("\n", $output));
+        $this->assertStringContainsString('Installed ' . $head[0], implode("\n", $output));
+        $this->assertSame('data', file_get_contents("{$home}/api/var/app.sqlite"));
+        $this->assertSame('APP_ENV=production', file_get_contents("{$home}/api/.env"));
+    }
+
     #[RequiresPhpExtension('zip')]
     public function testProjectDocumentsStayInTheRepository(): void
     {

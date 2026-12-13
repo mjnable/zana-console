@@ -52,7 +52,13 @@ $services->transient(BmiReportCommand::class)->tag(ConsoleKernel::TAG, BmiReport
 | `cache:clear`, `cache:warm` | The compiled container, the configuration cache, and tagged caches |
 | `about` | The application, its environment and its Zana packages |
 | `doctor` | Checks the server before going live, singletons included |
-| `release:build` | Upload archives for shared hosting, from a commit (2.5). `-v` shows git and Composer, `--timeout` stops a stuck build |
+| `release:build` | Upload archives for shared hosting, from a commit (2.5). `-v` shows git and Composer, `--timeout` stops a stuck build. `--bundle` also writes `release.zip`, both archives in one, for the installer (2.44) |
+
+The installer (2.44) is not a command: `vendor/mj-zana/console/bin/release-install.php` installs a `release.zip` on the
+server, keeps `.env` and `var/`, runs `migrate`, `cache:warm` and `check`, and puts the previous release back if a
+step fails. It is a plain PHP file because it renames the folder it runs from; run it with `install`, `rollback` or
+`status`, `--code=<folder>` and `--public=<document root>`. With `--ssh`, the action comes from the SSH command and the
+archive from standard input, for a deploy key restricted to it. Its header lists every step and option.
 
 ## License
 

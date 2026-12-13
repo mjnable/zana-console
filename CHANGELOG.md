@@ -3,6 +3,23 @@
 All Zana packages share one version number and are released together. A release that did
 not change this package is not listed.
 
+## 2.44.0 — unreleased
+
+### Added
+
+- `bin/release-install.php` (FE-89, ADR-038) installs a release on a shared host from a CI workflow over SSH, or by
+  hand. It checks every entry of the archive before unpacking it, refuses what is outside the code and public folders,
+  links, and archives over `--max-bytes`. It swaps the code with three renames, moving `var/` (data, storage, logs)
+  into the new release and copying `.env`, so nothing is copied or shipped. It copies the public files over the
+  document root, keeping what they replace, and leaves files the release does not have (uploads). It runs `migrate`
+  (when the application has it), `cache:warm` and `check`, and asks `--check-url`. If one fails, the previous release
+  goes back by itself; migrations that ran are listed, not undone. `rollback` brings back the previous release by
+  hand, and returns to the new one when run again. It stops when the live code holds something the new release would
+  leave behind. One install at a time; folders are removed without following links or junctions. `--ssh` reads the
+  action from `SSH_ORIGINAL_COMMAND`, which must be `install`, `rollback` or `status`.
+- `release:build --bundle` also writes `build/release.zip`: the code under `<folder>/`, the public files under
+  `public_html/`, and `release.json` with the commit.
+
 ## 2.35.0 — 2026-11-21
 
 ### Security

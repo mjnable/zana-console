@@ -34,9 +34,11 @@ final readonly class ReleaseBuilder
      *
      * @return array{code: string, public: string} The two archives
      *
+     * @return array{code: string, public: string, bundle?: string}
+     *
      * @throws ReleaseException When git or Composer fails, or the project has no public/index.php
      */
-    public function build(string $output, string $folder = 'website', string $ref = 'HEAD', bool $includePublic = true): array
+    public function build(string $output, string $folder = 'website', string $ref = 'HEAD', bool $includePublic = true, bool $bundle = false): array
     {
         if (!class_exists(\ZipArchive::class)) {
             throw new ReleaseException('release:build needs the zip extension (ext-zip).');
@@ -73,8 +75,28 @@ final readonly class ReleaseBuilder
                 throw new ReleaseException("The folder {$output} cannot be created.");
             }
             $archives = ['code' => "{$output}/{$folder}.zip", 'public' => "{$output}/public_html.zip"];
-            self::zip($archives['code'], $source, "{$folder}/", $includePublic ? ExclusionRules::PATHS : [...ExclusionRules::PATHS, 'public'], ["{$folder}/var/"]);
+            $excluded = $includePublic ? ExclusionRules::PATHS : [...ExclusionRules::PATHS, 'public'];
+            self::zip($archives['code'], $source, "{$folder}/", $excluded, ["{$folder}/var/"]);
             self::zip($archives['public'], "{$source}/public", '', [], []);
+            if ($bundle) {
+                // One archive for bin/release-install.php: both trees, and the commit it was built from.
+                $commit = trim($this->process->run(['git', '-C', $this->project, 'rev-parse', $ref . '^{commit}'], $this->project));
+                $archives['bundle'] = "{$output}/release.zip";
+                self::zip($archives['bundle'], $source, "{$folder}/", $excluded, []);
+                $zip = new \ZipArchive();
+                if ($zip->open($archives['bundle']) !== true) {
+                    throw new ReleaseException("{$archives['bundle']} cannot be written.");
+                }
+                $public = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator("{$source}/public", \FilesystemIterator::SKIP_DOTS));
+                foreach ($public as $path) {
+                    assert($path instanceof \SplFileInfo);
+                    if ($path->isFile()) {
+                        $zip->addFile($path->getPathname(), 'public_html/' . str_replace('\\', '/', substr($path->getPathname(), strlen("{$source}/public") + 1)));
+                    }
+                }
+                $zip->addFromString('release.json', (string) json_encode(['commit' => substr($commit, 0, 40), 'built' => gmdate('Y-m-d H:i:s') . ' UTC', 'folder' => $folder], JSON_PRETTY_PRINT));
+                $zip->close();
+            }
 
             return $archives;
         } finally {
