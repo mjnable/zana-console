@@ -132,7 +132,13 @@ final class ReleaseInstallTest extends TestCase
         yield 'a drive' => [$entry('C:/evil.php'), 'must not'];
         yield 'a folder other than the code and public_html' => [$entry('cgi-bin/evil.php'), 'must not'];
         yield 'a dot segment' => [$entry('api/./evil.php'), 'must not'];
+        yield 'another case of the folder' => [$entry('API/evil.php'), 'must not'];
+        yield 'the folder with a space' => [$entry('api /evil.php'), 'must not'];
+        yield 'under release.json' => [$entry('release.json/evil.php'), 'must not'];
+        yield 'a double slash' => [$entry('api//evil.php'), 'must not'];
         yield 'data in var/' => [$entry('api/var/app.sqlite'), 'files in var/'];
+        yield 'a .env' => [$entry('api/.env'), 'holds a .env'];
+        yield 'more than 100000 entries' => [static fn (self $test): string => $test->bundle(2, array_fill_keys(array_map(static fn (int $i): string => "api/many/{$i}", range(1, 100_000)), '')), 'more than 100000'];
         yield 'no bin/console' => [static fn (self $test): string => $test->bundle(2, [], ['api/bin/console']), 'no api/bin/console'];
         yield 'built for another folder' => [static fn (self $test): string => $test->bundle(2, ['public_html/index.php' => "<?php const PROJECT_FOLDER = 'website';"]), 'does not look for the code in api'];
         yield 'not a zip' => [static fn (self $test): string => $test->file('not.zip', 'PK this is not an archive'), 'not a valid zip'];
@@ -163,6 +169,23 @@ final class ReleaseInstallTest extends TestCase
         $this->assertSame(1, $code);
         $this->assertStringContainsString('larger than 1000 bytes', $output);
         $this->assertSame($before, $this->snapshot());
+    }
+
+    public function testDotEnvKeepsItsPermissionsAndTheKeptReleasesArePrivate(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('POSIX permissions.');
+        }
+        chmod("{$this->home()}/api/.env", 0600);
+        umask(0022);
+
+        $this->assertSame(0, $this->install($this->bundle(2))[0]);
+
+        clearstatcache();
+        $this->assertSame(0600, fileperms("{$this->home()}/api/.env") & 0777, 'readable by the account only, as before');
+        $this->assertSame(0600, fileperms("{$this->home()}/.zana-release/api/previous/.env") & 0777);
+        $this->assertSame(0700, fileperms("{$this->home()}/.zana-release") & 0777, 'the kept releases hold .env');
+        $this->assertSame(0700, fileperms("{$this->home()}/.zana-release/api") & 0777);
     }
 
     public function testWhatTheNewReleaseWouldLeaveBehindStopsTheInstall(): void

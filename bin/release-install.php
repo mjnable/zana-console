@@ -111,7 +111,7 @@ final class ZanaReleaseInstaller
             }
             rmdir("{$new}/var");
         }
-        if (is_file("{$this->code}/.env") && !copy("{$this->code}/.env", "{$new}/.env")) {
+        if (is_file("{$this->code}/.env") && !self::copyPrivately("{$this->code}/.env", "{$new}/.env")) {
             throw new ZanaReleaseFailure('.env cannot be copied into the new release. Nothing was changed.');
         }
         if (!is_file("{$new}/.env")) {
@@ -172,6 +172,9 @@ final class ZanaReleaseInstaller
             throw new ZanaReleaseFailure("{$this->public} is not a document root beside the code.");
         }
         self::makeDirectory($this->work);
+        // The kept releases hold a copy of .env: only the account may read them.
+        @chmod(dirname($this->work), 0700);
+        @chmod($this->work, 0700);
         $lock = fopen("{$this->work}/lock", 'c');
         if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
             throw new ZanaReleaseFailure('Another install or rollback is running.');
@@ -216,6 +219,9 @@ final class ZanaReleaseInstaller
         }
         $total = 0;
         $names = [];
+        if ($zip->numFiles > 100_000) {
+            throw new ZanaReleaseFailure('The archive holds ' . $zip->numFiles . ' entries, more than 100000. Nothing was changed.');
+        }
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $stat = $zip->statIndex($i);
             $name = is_array($stat) ? (string) $stat['name'] : '';
@@ -228,6 +234,9 @@ final class ZanaReleaseInstaller
             }
             if ($zip->getExternalAttributesIndex($i, $system, $attributes) && $system === ZipArchive::OPSYS_UNIX && (($attributes >> 16) & 0xF000) === 0xA000) {
                 throw new ZanaReleaseFailure('The archive holds a link: ' . json_encode($name) . '. Nothing was changed.');
+            }
+            if ($name === "{$this->folder}/.env" || str_starts_with($name, "{$this->folder}/.env/")) {
+                throw new ZanaReleaseFailure('The archive holds a .env: release:build never ships one, and the live one is kept. Nothing was changed.');
             }
             $names[$name] = true;
         }
@@ -456,6 +465,23 @@ final class ZanaReleaseInstaller
         if (!@rename($from, $to)) {
             throw new ZanaReleaseFailure("{$from} cannot be renamed to {$to}.");
         }
+    }
+
+    /** Copies a file with the permissions of the original, never wider: a .env readable by its owner only stays so. */
+    private static function copyPrivately(string $from, string $to): bool
+    {
+        $mode = @fileperms($from);
+        $previous = umask(0077);
+        try {
+            $copied = @copy($from, $to);
+        } finally {
+            umask($previous);
+        }
+        if ($copied && $mode !== false) {
+            @chmod($to, $mode & 0777);
+        }
+
+        return $copied;
     }
 
     private static function makeDirectory(string $path): void
