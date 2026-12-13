@@ -60,6 +60,12 @@ step fails. It is a plain PHP file because it renames the folder it runs from; r
 `status`, `--code=<folder>` and `--public=<document root>`. With `--ssh`, the action comes from the SSH command and the
 archive from standard input, for a deploy key restricted to it. Its header lists every step and option.
 
+Where SSH is closed to CI, `vendor/mj-zana/console/bin/release-fetch.php` (2.45) turns it around: run by cron every
+minute, it downloads the newest `deploy-` release a CI workflow published on GitHub, checks its SHA-256 against the
+digest GitHub lists, and installs it with the installer. Give it `--repository=owner/name`, `--token-file=<file>` (a
+fine-grained token that can read that repository, readable by its owner only), `--code` and `--public`. It is silent
+when there is nothing new; its header lists every step and option.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

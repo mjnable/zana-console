@@ -3,6 +3,19 @@
 All Zana packages share one version number and are released together. A release that did
 not change this package is not listed.
 
+## 2.45.0 — 2026-12-13
+
+### Added
+
+- `bin/release-fetch.php` (FE-89, ADR-038 amendment) deploys where SSH is closed to CI: a cron job runs it every
+  minute, and the server asks GitHub instead of CI connecting to the server. It takes the newest published release
+  whose tag starts with `deploy-` (`--tag-prefix`) and holds a `release.zip`, downloads it with a fine-grained token
+  read from `--token-file` (which must be readable by its owner only), follows GitHub's redirect to its storage without
+  the token, refuses it unless its SHA-256 is the digest GitHub lists, and installs it with `release-install.php`. A
+  release that is refused or fails to install is never tried again; a download or an API answer that fails is tried
+  again on the next run. Quiet when there is nothing to do, and the same failure is said once an hour, so cron mail
+  comes for an install or a problem. One run at a time; the token goes to `api.github.com` only and is never printed.
+
 ## 2.44.0 — 2026-12-13
 
 ### Added
