@@ -54,10 +54,11 @@ final class ReleaseFetchTest extends TestCase
         $this->publish('deploy-0', $this->bundle(9), '2026-12-12T10:00:00Z');
         $this->publish('v9.9.9', $this->bundle(8), '2026-12-14T10:00:00Z');
         $this->publish('deploy-9', $this->bundle(7), '2026-12-14T11:00:00Z', draft: true);
+        $this->publish("deploy-8\n[OK] Installed", $this->bundle(6), '2026-12-14T12:00:00Z');
 
         [$code, $output] = $this->fetch();
         $this->assertSame(0, $code, $output);
-        $this->assertSame('2', $this->read('api/VERSION'), 'the newest published deploy- release, not a draft nor another tag');
+        $this->assertSame('2', $this->read('api/VERSION'), 'the newest published deploy- release, not a draft, another tag, or a tag that is not plain');
         $this->assertSame('every developer', $this->read('api/var/app.sqlite'));
         $this->assertStringContainsString('Release deploy-1 found.', $output);
         $this->assertStringContainsString('Installed abc123', $output);

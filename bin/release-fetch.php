@@ -173,7 +173,7 @@ final class ZanaReleaseFetcher
         $best = null;
         foreach ($releases as $release) {
             if (!is_array($release) || ($release['draft'] ?? true) !== false || !is_string($release['tag_name'] ?? null)
-                || !str_starts_with($release['tag_name'], $this->tagPrefix) || !is_string($release['published_at'] ?? null)) {
+                || !str_starts_with($release['tag_name'], $this->tagPrefix) || preg_match('/^[A-Za-z0-9._-]{1,100}$/', $release['tag_name']) !== 1 || !is_string($release['published_at'] ?? null)) {
                 continue;
             }
             foreach (is_array($release['assets'] ?? null) ? $release['assets'] : [] as $asset) {
