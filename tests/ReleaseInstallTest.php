@@ -184,6 +184,67 @@ final class ReleaseInstallTest extends TestCase
         $this->assertSame($before, $this->snapshot());
     }
 
+    public function testAnErrorLogMovesIntoVarAndSurvivesARollback(): void
+    {
+        file_put_contents("{$this->home()}/api/error_log", '[13-Dec-2026 14:51:04 UTC] PHP Fatal error: from a manual run');
+
+        [$code, $output] = $this->install($this->bundle(2));
+
+        $this->assertSame(0, $code, $output);
+        $this->assertStringContainsString('Moved error_log (61 bytes) into var/log/error_log-', $output);
+        $this->assertFileDoesNotExist("{$this->home()}/api/error_log");
+        $moved = glob("{$this->home()}/api/var/log/error_log-*") ?: [];
+        $this->assertCount(1, $moved);
+        $this->assertStringContainsString('from a manual run', (string) file_get_contents($moved[0]));
+        $this->assertSame('2', $this->read('api/VERSION'));
+
+        [$code, $output] = $this->runInstaller(['rollback']);
+
+        $this->assertSame(0, $code, $output);
+        $this->assertSame('1', $this->read('api/VERSION'));
+        $this->assertSame($moved, glob("{$this->home()}/api/var/log/error_log-*") ?: [], 'var/ went back with the log');
+    }
+
+    public function testAnErrorLogThatIsALinkStillStopsTheInstall(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('A file link needs privileges on Windows.');
+        }
+        file_put_contents("{$this->root}/elsewhere", 'not ours');
+        symlink("{$this->root}/elsewhere", "{$this->home()}/api/error_log");
+        $before = $this->snapshot();
+
+        [$code, $output] = $this->install($this->bundle(2));
+
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('would be left behind: error_log', $output);
+        $this->assertSame($before, $this->snapshot());
+        $this->assertTrue(is_link("{$this->home()}/api/error_log"));
+    }
+
+    public function testPhpErrorsDuringTheInstallReachTheOutputAndNoErrorLog(): void
+    {
+        // What a cPanel host's PHP does: errors are logged into error_log in the current folder, and not shown.
+        mkdir("{$this->root}/ini");
+        file_put_contents("{$this->root}/ini/host.ini", "log_errors=1\nerror_log=error_log\ndisplay_errors=0\n");
+
+        [$code, $output] = $this->runInstaller(
+            ['install', '--archive=' . $this->bundle(2, ['api/WARN_CHECK' => '', 'api/FAIL_CHECK' => ''])],
+            environment: ['PHP_INI_SCAN_DIR' => PATH_SEPARATOR . "{$this->root}/ini"],
+        );
+
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('a warning from check', $output);
+        $this->assertSame('1', $this->read('api/VERSION'));
+        $logs = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->home(), \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if (str_starts_with($file->getFilename(), 'error_log')) {
+                $logs[] = $file->getPathname();
+            }
+        }
+        $this->assertSame([], $logs);
+    }
+
     public function testOverSshOnlyTheThreeActionsAreAccepted(): void
     {
         foreach (['', 'install; rm -rf ~', 'rollback --code=/', 'sh', 'INSTALL'] as $command) {
@@ -295,12 +356,13 @@ final class ReleaseInstallTest extends TestCase
 
     /**
      * @param list<string> $arguments
+     * @param array<string, string> $environment
      * @return array{0: int, 1: string}
      */
-    private function runInstaller(array $arguments, ?string $stdin = null, ?string $sshCommand = null, string $script = self::SCRIPT): array
+    private function runInstaller(array $arguments, ?string $stdin = null, ?string $sshCommand = null, string $script = self::SCRIPT, array $environment = []): array
     {
         $command = [PHP_BINARY, $script, ...$arguments, "--code={$this->home()}/api", "--public={$this->home()}/public_html"];
-        $environment = getenv();
+        $environment = [...getenv(), ...$environment];
         if ($sshCommand !== null) {
             $environment['SSH_ORIGINAL_COMMAND'] = $sshCommand;
         }

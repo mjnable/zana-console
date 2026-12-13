@@ -3,6 +3,18 @@
 All Zana packages share one version number and are released together. A release that did
 not change this package is not listed.
 
+## 2.45.1 — 2026-12-13
+
+### Fixed
+
+- `bin/release-install.php` no longer stops a deploy on cPanel's `error_log`. PHP on cPanel hosts writes errors into a
+  file of that name in the folder a script ran in, so one turns up at the top of the live code after a manual
+  `bin/console` run, and the installer refused to leave it behind. A plain file named `error_log` there now moves into
+  `var/log/error_log-<UTC time>` just before the swap, so it travels with `var/` on every install and rollback, and
+  the output says so. A link of that name still stops the install, as does anything else the release lacks.
+- The `bin/console` commands the installer runs (`migrate`, `cache:warm`, `check`) send PHP's own errors to their
+  output, which reaches the cron mail, instead of into a new `error_log`.
+
 ## 2.45.0 — 2026-12-13
 
 ### Added

@@ -21,8 +21,10 @@ declare(strict_types=1);
  *     the uncompressed total within ten times --max-bytes. It must hold bin/console, vendor/autoload.php and
  *     public_html/index.php.
  *  3. It is unpacked into a staging folder beside the code, in .zana-release/<code folder>/.
- *  4. The live code must hold nothing at its top level that the new release lacks, other than .env and var/:
- *     anything else would be left behind in the previous release, so the install stops and names it.
+ *  4. The live code must hold nothing at its top level that the new release lacks, other than .env, var/ and a
+ *     plain file named error_log: anything else would be left behind in the previous release, so the install stops
+ *     and names it. error_log, which PHP on cPanel hosts writes into the folder a script ran in, is moved into
+ *     var/log/ just before the swap, so it travels with var/, and the output says so.
  *  5. The swap, three renames: the live var/ moves into the new code (data, sessions, logs, storage: never copied,
  *     never shipped by release:build), the live code becomes the previous release, the new code becomes live.
  *     .env is copied, so the previous release keeps its own.
@@ -119,6 +121,7 @@ final class ZanaReleaseInstaller
         }
         $publicFiles = self::files("{$this->stage}/public_html");
 
+        $this->setAsideErrorLog();
         $this->say('Swapping the code.');
         self::remove($this->previous);
         self::remove($this->failed);
@@ -268,11 +271,39 @@ final class ZanaReleaseInstaller
     private function guard(string $new): void
     {
         $known = is_file("{$this->work}/current.json") ? (json_decode((string) file_get_contents("{$this->work}/current.json"), true)['top'] ?? []) : [];
-        $left = array_values(array_diff(self::entries($this->code), self::entries($new), ['.env', 'var'], is_array($known) ? $known : []));
+        $kept = ['.env', 'var', ...($this->hasErrorLog() ? ['error_log'] : [])];
+        $left = array_values(array_diff(self::entries($this->code), self::entries($new), $kept, is_array($known) ? $known : []));
         if ($left !== []) {
             throw new ZanaReleaseFailure('The live code holds what the new release does not, and it would be left behind: ' . implode(', ', $left)
                 . '. Move it out of ' . $this->code . ' (into var/ if it is data), or remove it. Nothing was changed.');
         }
+    }
+
+    /**
+     * PHP on cPanel hosts writes error_log into the folder a script ran in. A plain file of that name at the top of
+     * the live code moves into var/log/, which every install and rollback carries along; a link stays, and stops the
+     * install in guard().
+     */
+    private function setAsideErrorLog(): void
+    {
+        if (!$this->hasErrorLog()) {
+            return;
+        }
+        $folder = "{$this->code}/var/log";
+        self::makeDirectory($folder);
+        $base = 'error_log-' . gmdate('Ymd-His');
+        $name = $base;
+        for ($n = 2; file_exists("{$folder}/{$name}") || is_link("{$folder}/{$name}"); $n++) {
+            $name = "{$base}-{$n}";
+        }
+        $size = (int) filesize("{$this->code}/error_log");
+        self::move("{$this->code}/error_log", "{$folder}/{$name}");
+        $this->say("Moved error_log ({$size} bytes) into var/log/{$name}: PHP wrote errors there, have a look at it.");
+    }
+
+    private function hasErrorLog(): bool
+    {
+        return is_file("{$this->code}/error_log") && !self::isLink("{$this->code}/error_log");
     }
 
     /** The three renames: var/ into the new code, live → $aside, new → live; undone if one fails. */
@@ -413,7 +444,8 @@ final class ZanaReleaseInstaller
     /** @param list<string> $arguments */
     private function console(array $arguments, bool $show = true): string
     {
-        $command = [$this->php, "{$this->code}/bin/console", ...$arguments, '--no-ansi'];
+        // PHP's own errors go to the output, which reaches the cron mail, and not into an error_log file.
+        $command = [$this->php, '-d', 'log_errors=0', '-d', 'display_errors=stderr', '-d', 'html_errors=0', "{$this->code}/bin/console", ...$arguments, '--no-ansi'];
         $log = (string) tempnam($this->work, 'out');
         $writer = fopen($log, 'w');
         // One handle for stdout and stderr, so the output stays in order and nothing can fill up.

@@ -108,7 +108,8 @@ trait ReleaseFixtures
 
     /**
      * A bin/console that records each call in var/console.log, prefixed with its release's VERSION, and fails
-     * check when the release holds FAIL_CHECK, and has no migrate when it holds NO_MIGRATE.
+     * check when the release holds FAIL_CHECK (with a PHP warning first when it holds WARN_CHECK), and has no migrate
+ * when it holds NO_MIGRATE.
      */
     private static function console(): string
     {
@@ -131,6 +132,9 @@ trait ReleaseFixtures
                     touch("{$root}/var/cache/warm-{$version}");
                     exit(0);
                 case 'check':
+                    if (is_file("{$root}/WARN_CHECK")) {
+                        trigger_error('a warning from check', E_USER_WARNING);
+                    }
                     exit(is_file("{$root}/FAIL_CHECK") ? 1 : 0);
             }
             exit(1);
