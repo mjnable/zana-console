@@ -3,7 +3,7 @@
 All Zana packages share one version number and are released together. A release that did
 not change this package is not listed.
 
-## 2.44.0 — unreleased
+## 2.44.0 — 2026-12-13
 
 ### Added
 
@@ -16,7 +16,9 @@ not change this package is not listed.
   goes back by itself; migrations that ran are listed, not undone. `rollback` brings back the previous release by
   hand, and returns to the new one when run again. It stops when the live code holds something the new release would
   leave behind. One install at a time; folders are removed without following links or junctions. `--ssh` reads the
-  action from `SSH_ORIGINAL_COMMAND`, which must be `install`, `rollback` or `status`.
+  action from `SSH_ORIGINAL_COMMAND`, which must be `install`, `rollback` or `status`. `.env` keeps its permissions in
+  the new release, the kept releases are readable by the account only, and an archive may not hold a `.env` or more
+  than 100,000 entries.
 - `release:build --bundle` also writes `build/release.zip`: the code under `<folder>/`, the public files under
   `public_html/`, and `release.json` with the commit.
 
