@@ -217,6 +217,36 @@ final class ReleaseInstallTest extends TestCase
         $this->assertSame('1', $this->read('api/VERSION'));
     }
 
+    /**
+     * On the server the installer runs from the live code's vendor/, under the restricted key, so the swap renames
+     * the folder it runs from. Linux allows that; Windows does not rename a folder while a file in it is open.
+     */
+    public function testItRunsFromInsideTheCodeItReplaces(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('Windows does not rename the folder a running script is in.');
+        }
+        $script = 'api/vendor/mj-zana/console/bin/release-install.php';
+        mkdir(dirname("{$this->home()}/{$script}"), 0777, true);
+        copy(self::SCRIPT, "{$this->home()}/{$script}");
+        $inside = "{$this->home()}/{$script}";
+
+        [$code, $output] = $this->runInstaller(['--ssh'], $this->bundle(2, [$script => (string) file_get_contents(self::SCRIPT)]), 'install', $inside);
+        $this->assertSame(0, $code, $output);
+        $this->assertSame('2', $this->read('api/VERSION'));
+        $this->assertSame('every developer', $this->read('api/var/app.sqlite'));
+        $this->assertStringContainsString('Installed abc123', $output);
+
+        [$code, $output] = $this->runInstaller(['--ssh'], null, 'rollback', $inside);
+        $this->assertSame(0, $code, $output);
+        $this->assertSame('1', $this->read('api/VERSION'), 'the rollback runs from inside the live code too');
+        $this->assertSame('every developer', $this->read('api/var/app.sqlite'));
+
+        [$code, $output] = $this->runInstaller(['--ssh'], $this->bundle(3, [$script => (string) file_get_contents(self::SCRIPT), 'api/FAIL_CHECK' => '1']), 'install', $inside);
+        $this->assertSame(1, $code, $output);
+        $this->assertSame('1', $this->read('api/VERSION'), 'and so does the automatic rollback');
+    }
+
     public function testOneInstallAtATime(): void
     {
         mkdir("{$this->home()}/.zana-release/api", 0777, true);
@@ -321,9 +351,9 @@ final class ReleaseInstallTest extends TestCase
      * @param list<string> $arguments
      * @return array{0: int, 1: string}
      */
-    private function runInstaller(array $arguments, ?string $stdin = null, ?string $sshCommand = null): array
+    private function runInstaller(array $arguments, ?string $stdin = null, ?string $sshCommand = null, string $script = self::SCRIPT): array
     {
-        $command = [PHP_BINARY, self::SCRIPT, ...$arguments, "--code={$this->home()}/api", "--public={$this->home()}/public_html"];
+        $command = [PHP_BINARY, $script, ...$arguments, "--code={$this->home()}/api", "--public={$this->home()}/public_html"];
         $environment = getenv();
         if ($sshCommand !== null) {
             $environment['SSH_ORIGINAL_COMMAND'] = $sshCommand;
